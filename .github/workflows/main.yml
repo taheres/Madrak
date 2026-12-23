@@ -58,25 +58,39 @@ jobs:
           fi
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found."
-            echo "Repository files:"
-            find "$SOURCE" -maxdepth 4 -type f
+            echo "Project files not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project found at: $PROJECT_DIR"
-
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
           gradle assembleDebug
 
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -e
+
+          APK=$(find "$PROJECT_DIR" -type f \
+            -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "APK file not found"
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cp "$APK" "$GITHUB_WORKSPACE/output/app-debug.apk"
+
+          ls -lh "$GITHUB_WORKSPACE/output/app-debug.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: QuranCertificateMaker-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: output/app-debug.apk
           if-no-files-found: error
