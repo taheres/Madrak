@@ -28,17 +28,55 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Find Project Files
+        shell: bash
+        run: |
+          set -e
+
+          SOURCE="$GITHUB_WORKSPACE"
+
+          SETTINGS=$(find "$SOURCE" -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path '*/.git/*' | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            mkdir -p "$RUNNER_TEMP/project_source"
+
+            find "$SOURCE" -maxdepth 2 -type f -name '*.zip' \
+              -exec unzip -oq {} -d "$RUNNER_TEMP/project_source" \;
+
+            SETTINGS=$(find "$RUNNER_TEMP/project_source" -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
+              | head -n 1)
+          fi
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: settings.gradle not found."
+            echo "Repository files:"
+            find "$SOURCE" -maxdepth 4 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project found at: $PROJECT_DIR"
 
       - name: Build APK
-        run: gradle assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: QuranCertificateMaker-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
