@@ -3,12 +3,11 @@ name: Build Quran Certificate Maker
 
 on:
   workflow_dispatch:
-
   push:
     branches:
       - main
     paths:
-      - 'QuranCertificateMaker_GitHub_Ready.zip'
+      - 'QuranCertificateMaker_GitHub_Ready*.zip'
       - '.github/workflows/main.yml'
 
 permissions:
@@ -16,140 +15,75 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. دریافت مخزن
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. نصب Java
-      - name: Setup Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. نصب Android SDK
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
-          packages: 'platform-tools'
+          gradle-version: '8.9'
 
-      # 4. بررسی فایل ZIP
-      - name: Check ZIP file
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Verify and extract project archive
         shell: bash
         run: |
-          ZIP_FILE="QuranCertificateMaker_GitHub_Ready.zip"
+          set -euo pipefail
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP file not found."
-            echo "Expected: $ZIP_FILE"
-            echo "Files in repository:"
-            ls -la
+          mapfile -t ZIP_FILES < <(
+            find . -maxdepth 1 -type f \
+            -name 'QuranCertificateMaker_GitHub_Ready*.zip' \
+            -print | sort
+          )
+
+          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
+            echo "Expected exactly one project ZIP in repository root."
+            printf '%s\n' "${ZIP_FILES[@]}"
             exit 1
           fi
 
-          echo "Checking ZIP integrity..."
+          ZIP_FILE="${ZIP_FILES[0]}"
           unzip -t "$ZIP_FILE"
 
-      # 5. استخراج پروژه
-      - name: Extract project ZIP
-        shell: bash
-        run: |
           mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
 
-          unzip -q \
-            QuranCertificateMaker_GitHub_Ready.zip \
-            -d extracted
+          SETTINGS_FILE=$(find extracted \
+            -name settings.gradle.kts -print -quit)
 
-          echo "ZIP extracted successfully."
-          find extracted -maxdepth 4 -type f | head -100
+          test -n "$SETTINGS_FILE"
 
-      # 6. پیدا کردن پروژه Gradle
-      - name: Find Gradle project
-        id: project
-        shell: bash
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK packages
         run: |
-          SETTINGS_FILE=$(find extracted -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            | head -n 1)
+          sdkmanager "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools"
 
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle or settings.gradle.kts not found."
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
-
-          if [ ! -f "$PROJECT_DIR/build.gradle" ] && \
-             [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            echo "ERROR: Root build.gradle file not found."
-            exit 1
-          fi
-
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
-          echo "Gradle project found:"
-          echo "$PROJECT_DIR"
-
-      # 7. نصب Gradle در صورت نبود Wrapper
-      - name: Setup Gradle
-        shell: bash
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          GRADLE_VERSION="8.9"
+          gradle --no-daemon --stacktrace :app:assembleDebug
 
-          if ! command -v gradle >/dev/null 2>&1; then
-            wget -q \
-              "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
-              -O /tmp/gradle.zip
-
-            unzip -q /tmp/gradle.zip -d /tmp
-
-            echo "/tmp/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
-          fi
-
-      # 8. پذیرش مجوزهای Android SDK
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-
-      # 9. کامپایل APK
-      - name: Build Android APK
-        working-directory: ${{ steps.project.outputs.dir }}
-        shell: bash
-        run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon clean assembleDebug
-          else
-            gradle --no-daemon clean assembleDebug
-          fi
-
-      # 10. پیدا کردن و بررسی APK
-      - name: Verify APK
-        id: apk
-        shell: bash
-        run: |
-          APK_FILE=$(find extracted -type f \
-            -path '*/build/outputs/apk/debug/*.apk' \
-            | head -n 1)
-
-          if [ -z "$APK_FILE" ]; then
-            echo "ERROR: APK output not found."
-            exit 1
-          fi
-
-          echo "file=$APK_FILE" >> "$GITHUB_OUTPUT"
-          echo "APK created: $APK_FILE"
-
-      # 11. تحویل APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: QuranCertificateMaker-APK
-          path: ${{ steps.apk.outputs.file }}
+          name: QuranCertificateMaker-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
