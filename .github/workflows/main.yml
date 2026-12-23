@@ -1,0 +1,82 @@
+
+name: Build Quran Certificate Maker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '**.zip'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Check ZIP file
+        shell: bash
+        run: |
+          ZIP_FILE="QuranCertificateMaker_Integrated_Source.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: ZIP file not found: $ZIP_FILE"
+            exit 1
+          fi
+
+          unzip -t "$ZIP_FILE"
+
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          mkdir -p extracted
+          unzip -q QuranCertificateMaker_Integrated_Source.zip -d extracted
+
+      - name: Find Gradle project
+        id: project
+        shell: bash
+        run: |
+          GRADLE_FILE=$(find extracted -type f -name gradlew | head -n 1)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: gradlew not found in ZIP."
+            echo "The ZIP must contain a complete Android Gradle project."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          chmod +x "$GRADLE_FILE"
+
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Build Android APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          ./gradlew --no-daemon clean assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuranCertificateMaker-APK
+          path: extracted/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
