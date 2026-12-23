@@ -1,14 +1,12 @@
 
-name: Build Quran Certificate Maker
+name: QuranCertificateMaker Build
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-      - 'QuranCertificateMaker_GitHub_Ready*.zip'
-      - '.github/workflows/main.yml'
+      - master
 
 permissions:
   contents: read
@@ -18,72 +16,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Download Project
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Install Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Verify and extract project archive
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mapfile -t ZIP_FILES < <(
-            find . -maxdepth 1 -type f \
-            -name 'QuranCertificateMaker_GitHub_Ready*.zip' \
-            -print | sort
-          )
-
-          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
-            echo "Expected exactly one project ZIP in repository root."
-            printf '%s\n' "${ZIP_FILES[@]}"
-            exit 1
-          fi
-
-          ZIP_FILE="${ZIP_FILES[0]}"
-          unzip -t "$ZIP_FILE"
-
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
-
-          SETTINGS_FILE=$(find extracted \
-            -name settings.gradle.kts -print -quit)
-
-          test -n "$SETTINGS_FILE"
-
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "platform-tools"
-
-      - name: Build debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Build Android APK
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: QuranCertificateMaker-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          name: QuranCertificateMaker-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
