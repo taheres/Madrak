@@ -8,7 +8,7 @@ on:
       - main
     paths:
       - '**.zip'
-      - '.github/workflows/android-build.yml'
+      - '.github/workflows/main.yml'
 
 permissions:
   contents: read
