@@ -1,5 +1,5 @@
 
-name: Build Android APK
+name: Build GovahiSaz Stage 4
 
 on:
   workflow_dispatch:
@@ -37,6 +37,7 @@ jobs:
             exit 1
           fi
 
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
 
       - name: Set up Gradle 8.9
