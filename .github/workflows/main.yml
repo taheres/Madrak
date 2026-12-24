@@ -40,18 +40,47 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses
 
+      - name: Find project directory
+        shell: bash
+        run: |
+          SETTINGS_FILE="$(find . -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Gradle settings file not found."
+            find . -maxdepth 4 -type f | sort | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ "$PROJECT_DIR" = "." ]; then
+            PROJECT_DIR="$GITHUB_WORKSPACE"
+          else
+            PROJECT_DIR="$GITHUB_WORKSPACE/${PROJECT_DIR#./}"
+          fi
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: Android app module not found in $PROJECT_DIR"
+            find "$PROJECT_DIR" -maxdepth 3 -type f | sort | head -200
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Gradle project found at: $PROJECT_DIR"
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle --no-daemon clean assembleDebug
+        run: |
+          gradle --no-daemon -p "$PROJECT_DIR" clean assembleDebug
 
       - name: Upload Stage 4 APK
         uses: actions/upload-artifact@v4
         with:
           name: GovahiSaz-Stage4-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
